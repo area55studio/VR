@@ -18,6 +18,11 @@
           "name": "Exterior 2",
           "src": "images/batu-belig-exterior-2.png",
           "hotspots": []
+        },
+        {
+          "name": "POOL 1",
+          "src": "images/batu-belig-pool-1.webp",
+          "hotspots": []
         }
       ]
     }
