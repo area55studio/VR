@@ -1,1 +1,25 @@
-{"version":2,"projects":[]}
+{
+  "version": 2,
+  "projects": [
+    {
+      "id": "batu-belig",
+      "title": "BATU BELIG",
+      "thumb": "images/batu-belig-thumb.jpg",
+      "thumbV": 1796799871252,
+      "thumbAuto": true,
+      "thumbFrom": "images/batu-belig-exterior-1.png",
+      "scenes": [
+        {
+          "name": "Exterior 1",
+          "src": "images/batu-belig-exterior-1.png",
+          "hotspots": []
+        },
+        {
+          "name": "Exterior 2",
+          "src": "images/batu-belig-exterior-2.png",
+          "hotspots": []
+        }
+      ]
+    }
+  ]
+}
