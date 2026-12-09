@@ -1,0 +1,134 @@
+CARA MENGGUNAKAN TUR 360° (BANYAK PROYEK)
+===========================================
+
+STRUKTUR FOLDER:
+  tour/
+   ├─ index.html          <- struktur halaman
+   ├─ style.css            <- tampilan
+   ├─ script.js             <- logika viewer
+   ├─ manifest.json         <- daftar proyek + spot + hotspot + material
+   ├─ images/              <- foto & video 360° (dan thumbnail proyek)
+   ├─ cloudflare/worker.js  <- kode untuk Cloudflare (BUKAN untuk GitHub)
+   ├─ PANDUAN-ADMIN.txt     <- memasang login admin
+   └─ CARA-PAKAI.txt        <- file ini
+
+index.html, style.css, script.js, dan manifest.json harus selalu satu
+folder. Jangan dibuka dobel-klik (file://) — harus lewat hosting.
+
+
+APA YANG DILIHAT PENGUNJUNG
+---------------------------------
+1. Halaman awal: kartu-kartu proyek (thumbnail + judul)
+2. Klik satu kartu → viewer 360° proyek itu terbuka
+3. Tombol "← Semua Proyek" (atau tombol back browser) kembali ke daftar
+4. Setiap proyek punya link sendiri, contoh: situsanda/#/rumah-a
+
+Pengunjung biasa tidak melihat tombol edit apa pun.
+
+
+MENGELOLA PROYEK (ADMIN)
+------------------------------
+Pasang login admin dulu (PANDUAN-ADMIN.txt). Lalu:
+
+1. Klik 🔑 di pojok kanan atas, login.
+2. Di halaman daftar proyek muncul: kartu "+ Tambah Proyek", dan di
+   tiap kartu tombol ◀ ▶ (geser urutan), ✎ (ubah judul & thumbnail),
+   ✕ (hapus proyek).
+3. Tambah proyek: isi judul. Thumbnail otomatis dibuat dari foto spot
+   pertama (potongan kecil ±640px, jadi halaman awal tetap ringan).
+   Mau gambar sendiri? Klik "Pilih gambar…" lalu "Simpan". Klik
+   "Otomatis" untuk kembali ke thumbnail otomatis.
+4. Klik kartu proyek untuk membukanya, lalu isi seperti biasa:
+   "+ Tambah Spot", "Edit Hotspot", "Zona Material".
+   Ganti nama ruangan: arahkan kursor ke thumbnail ruangan di panel
+   kiri (di HP tombolnya selalu terlihat), klik ✎, ketik nama baru,
+   lalu Simpan. Cara cepat lain: klik dua kali nama ruangannya.
+   Hotspot yang menuju ruangan itu ikut diperbarui otomatis; nama
+   tidak boleh kosong, maksimal 60 karakter, dan tidak boleh kembar
+   dengan ruangan lain di proyek yang sama. Nama file foto tidak
+   berubah. Tombol ✎ dan ✕ hanya muncul untuk admin yang login.
+5. Klik "Simpan ke GitHub" (ada di viewer dan di halaman daftar).
+   Yang disimpan: foto baru, thumbnail, dan manifest.json.
+
+Yang belum disimpan hanya ada di browser Anda. Kalau Anda berpindah
+proyek / menutup tab, muncul peringatan lebih dulu.
+
+Menghapus proyek/spot/pilihan material: file fotonya ikut dihapus dari
+GitHub saat Simpan (ada konfirmasi + daftar file). Lihat
+PANDUAN-ADMIN.txt Bagian 7.
+
+
+DENAH (LOKASI RUANGAN)
+---------------------------
+Denah kecil di pojok kanan atas viewer menunjukkan di ruangan mana
+pengunjung berada: titik ruangan aktif menyala, dan kerucut kecil
+berputar mengikuti arah pandang. Klik titik lain untuk pindah ruangan,
+klik ⤢ untuk memperbesar. Satu proyek boleh punya beberapa denah
+(Lantai 1, Lantai 2, ...) dengan tab pilihan lantai.
+
+Pengaturan (admin, di dalam proyek):
+1. Klik ⚙ pada denah → "+ Tambah Lantai" → pilih gambar denah.
+   Label bisa diganti (misal "Lantai Dasar"), urutan digeser ↑ ↓,
+   gambar diganti lewat "Ganti". Gambar otomatis dikecilkan (maks 1600px).
+2. Buka satu ruangan di panel kiri, klik 📍, lalu klik posisinya di denah
+   (pilih tab lantai yang benar dulu). Klik lagi untuk memindahkan.
+3. Arah kerucut (sekali per ruangan): putar tampilan 360 sampai
+   menghadap ke ATAS denah, lalu klik "🧭 Atur arah". Tanpa ini ruangan
+   tetap tampil sebagai titik saja, tanpa kerucut.
+4. "✕ Hapus titik" menghapus titik ruangan itu dari denah.
+5. Klik "Simpan ke GitHub".
+
+Catatan:
+- File denah disimpan sebagai images/<id-proyek>-denah-<id-lantai>.jpg.
+- Menghapus lantai juga menghapus titik ruangan di lantai itu; file
+  gambarnya dihapus dari GitHub saat Simpan (dengan konfirmasi).
+- Denah PNG transparan akan diberi latar putih.
+- Pengunjung hanya melihat denah kalau sudah ada minimal satu titik.
+- Cloudflare tidak perlu diperbarui untuk fitur ini.
+
+
+ISI manifest.json (versi 2)
+---------------------------------
+Dibuat otomatis oleh panel admin. Kalau mau menulis manual:
+
+  {
+    "version": 2,
+    "projects": [
+      {
+        "id": "rumah-a",
+        "title": "Rumah A",
+        "thumb": "images/rumah-a-thumb.jpg",
+        "plans": [ { "id": "lantai-1", "label": "Lantai 1", "src": "images/rumah-a-denah-lantai-1.jpg" } ],
+        "scenes": [
+          { "name": "Lobby", "src": "images/rumah-a-lobby.jpg",
+            "materialZones": [ ... ],
+            "hotspots": [ { "lat": -8, "lon": 120, "target": "Taman" } ],
+            "plan": { "floor": "lantai-1", "x": 0.42, "y": 0.31, "heading": 90 } },
+          { "name": "Taman", "src": "images/rumah-a-taman.jpg", "hotspots": [] }
+        ]
+      }
+    ]
+  }
+
+- "id": huruf/angka/strip, unik, dipakai untuk link & nama file
+- "scenes": sama persis dengan format spot sebelumnya
+- Format lama (daftar spot langsung, tanpa "projects") tetap terbaca:
+  otomatis dijadikan satu proyek bernama "Proyek 1", dan berubah ke
+  format baru begitu Anda menekan Simpan pertama kali.
+
+
+ZONA MATERIAL (ringkas)
+-----------------------------
+Opsi pertama tiap zona = "Default" (pakai foto utama, tanpa file).
+Opsi lain = PNG transparan yang hanya berisi area itu (lantai/dinding),
+dirender dari sudut kamera & pencahayaan yang sama. Gunakan
+Cryptomatte/Object ID di Blender untuk mask yang rapi. Material sangat
+mengkilap: pantulannya ke permukaan lain tidak ikut berubah.
+
+
+PUBLIKASI
+-------------
+GitHub Pages: upload isi folder ini (kecuali cloudflare/ — boleh ikut
+sebagai arsip, tidak berfungsi di sana). Panel admin menyimpan langsung
+ke repo, jadi pembaruan konten tidak perlu GitHub Desktop lagi — GitHub
+Desktop hanya untuk mengubah kode/desain.

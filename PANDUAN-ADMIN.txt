@@ -1,0 +1,208 @@
+UPDATE VERSI 2 (banyak proyek + hapus file otomatis)
+========================================================
+Kalau Anda SUDAH pernah memasang Worker sebelumnya, lakukan ini sekali saja:
+
+1. Buka dashboard Cloudflare -> Workers & Pages -> klik Worker Anda
+2. Klik "Edit code", hapus SELURUH isi lama, tempel SELURUH isi
+   cloudflare/worker.js yang baru, lalu klik "Deploy"
+   (Variabel & rahasia di Settings TIDAK berubah, tidak perlu diisi ulang.)
+3. Di script.js yang baru, cari baris:
+      var ADMIN_API_BASE = 'https://GANTI-DENGAN-ALAMAT-WORKER-ANDA.workers.dev';
+   dan isi dengan alamat Worker Anda yang sama seperti di script.js lama
+   (salin dari file lama, jangan sampai terlewat — kalau tidak, login gagal).
+4. Ganti script.js dan style.css di GitHub. index.html dan manifest.json
+   TIDAK perlu diganti (manifest lama otomatis terbaca; saat pertama kali
+   Anda menyimpan, formatnya diperbarui sendiri).
+
+Yang baru di Worker: jalur "DELETE /file" untuk menghapus file gambar.
+Tetap terbatas pada folder images/ — manifest.json TIDAK bisa dihapus lewat
+jalur ini, dan file lain (index.html, script.js, dll.) tidak tersentuh.
+
+Cara kerja penghapusan: saat Anda menekan "Simpan ke GitHub", viewer
+membandingkan file yang dipakai manifest sebelumnya dengan yang dipakai
+sekarang. File yang tidak dipakai lagi (misalnya karena proyek, spot, atau
+pilihan material dihapus) DIHAPUS dari GitHub — setelah manifest.json baru
+berhasil tersimpan, dan hanya setelah Anda mengonfirmasi daftar filenya.
+Kalau terhapus tidak sengaja, file masih bisa dipulihkan lewat riwayat
+commit di github.com. File yang tidak pernah tercatat di manifest (misalnya
+yang Anda taruh manual) tidak pernah disentuh.
+
+
+PANDUAN ADMIN — LOGIN & UPLOAD OTOMATIS KE GITHUB
+====================================================
+
+Fitur ini menambahkan tombol kunci 🔑 di pojok kanan atas viewer. Yang
+BELUM login hanya melihat viewer bersih (tidak ada tombol edit sama
+sekali). Yang SUDAH login (lewat popup username + password) baru bisa
+menambah spot, hotspot, dan zona material — dan bisa menekan "Simpan ke
+GitHub" untuk mengunggah semuanya langsung ke repo Anda, tanpa perlu
+GitHub Desktop.
+
+Supaya ini aman, ada satu bagian kecil (disebut Cloudflare Worker) yang
+berjalan di luar situs Anda. Bagian inilah yang benar-benar memeriksa
+username/password dan menyimpan kunci akses GitHub — BUKAN script.js,
+karena apa pun yang ada di script.js bisa dibaca siapa saja.
+
+Total waktu pemasangan pertama kali: sekitar 15-20 menit.
+
+
+BAGIAN 1 — Buat token GitHub khusus repo ini
+------------------------------------------------
+1. Buka https://github.com/settings/personal-access-tokens/new
+2. Token name: isi bebas, misal "tour-360-admin"
+3. Expiration: pilih sesuai kebutuhan (bisa "No expiration" atau 1 tahun)
+4. Repository access: pilih "Only select repositories", lalu pilih
+   repo tur 360 Anda SAJA (misal MOI-). Jangan pilih "All repositories".
+5. Permissions → Repository permissions → cari "Contents" → ubah dari
+   "No access" jadi "Read and write"
+6. Klik "Generate token" di bagian bawah
+7. SALIN token yang muncul (hanya ditampilkan sekali!). Simpan sementara
+   di Notepad, akan dipakai di Bagian 3.
+
+Token ini HANYA bisa membaca/menulis isi repo yang Anda pilih tadi.
+Tidak bisa menyentuh repo lain atau akun Anda secara umum.
+
+
+BAGIAN 2 — Buat akun Cloudflare (gratis)
+------------------------------------------
+1. Buka https://dash.cloudflare.com/sign-up, daftar pakai email
+2. Setelah masuk ke dashboard, di sidebar kiri cari menu "Workers & Pages"
+
+
+BAGIAN 3 — Deploy Worker
+------------------------------
+1. Di halaman "Workers & Pages", klik "Create" → "Create Worker"
+2. Beri nama, misal "tour-360-admin" → klik "Deploy" (nanti Anda dapat
+   alamat seperti https://tour-360-admin.NAMA-ANDA.workers.dev — CATAT
+   alamat ini, dipakai di Bagian 5)
+3. Setelah deploy, klik "Edit code" (atau "Configure" lalu tab "Edit code")
+4. Hapus semua kode contoh yang ada, lalu salin-tempel SELURUH isi file
+   worker.js yang saya lampirkan, menggantikan kode itu
+5. Klik "Deploy" / "Save and deploy" di pojok kanan atas
+
+
+BAGIAN 4 — Isi rahasia (secrets) Worker
+--------------------------------------------
+Masih di halaman Worker Anda, buka tab "Settings" → "Variables and
+Secrets". Tambahkan SEMUA baris berikut satu per satu (klik
+"Add variable" untuk masing-masing). Pilih tipe "Secret" (bukan "Text")
+untuk yang ditandai (RAHASIA) — supaya nilainya tidak bisa dibaca ulang
+oleh siapa pun lewat dashboard setelah disimpan.
+
+  GITHUB_OWNER        = anakinskywalker-id        (username GitHub Anda)
+  GITHUB_REPO         = MOI-                       (nama repo Anda)
+  GITHUB_TOKEN        = ghp_xxxxxxxxxxxx  (RAHASIA — token dari Bagian 1)
+  SESSION_SECRET      = (RAHASIA — teks acak panjang, minimal 32 karakter,
+                          bebas apa saja, contoh: tempel hasil dari
+                          https://1password.com/password-generator/
+                          dengan panjang 40+ karakter, tanpa simbol aneh)
+  ADMIN_USERNAME      = admin                      (bebas, ini yang Anda
+                                                     ketik saat login)
+  ADMIN_PASSWORD      = (RAHASIA — password admin Anda, buat yang kuat)
+  ALLOWED_ORIGIN      = https://anakinskywalker-id.github.io
+                         (alamat situs tur Anda — TANPA garis miring "/"
+                          di akhir, dan TANPA "/MOI-" di belakangnya)
+
+Opsional (boleh dilewati, ada nilai default yang wajar):
+  SESSION_TTL_MINUTES = 120   (berapa lama login bertahan sebelum harus
+                                login ulang; default 120 menit)
+  MAX_UPLOAD_MB       = 50    (batas ukuran satu file yang boleh diupload
+                                lewat panel admin; default 50 MB — untuk
+                                file lebih besar, tetap pakai GitHub
+                                Desktop seperti biasa)
+
+Setelah semua tersimpan, buka alamat Worker Anda langsung di browser
+(alamat dari Bagian 3 langkah 2). Anda akan melihat teks JSON kecil.
+Kalau ada tulisan "configured": true — semua sudah benar. Kalau ada
+"missing": [...] — cek lagi nama variabel yang disebut di situ, mungkin
+salah ketik atau belum tersimpan.
+
+
+BAGIAN 5 — Sambungkan ke script.js
+---------------------------------------
+Buka script.js, cari dua baris ini di dekat paling atas:
+
+  var MODE_EDITOR = true;
+  var ADMIN_API_BASE = 'https://GANTI-DENGAN-ALAMAT-WORKER-ANDA.workers.dev';
+
+Ganti baris ADMIN_API_BASE dengan alamat Worker Anda dari Bagian 3
+langkah 2, PERSIS seperti itu, tanpa garis miring di akhir. Contoh:
+
+  var ADMIN_API_BASE = 'https://tour-360-admin.anakinskywalker.workers.dev';
+
+Simpan, lalu commit & push seperti biasa lewat GitHub Desktop.
+
+
+BAGIAN 6 — Coba login
+--------------------------
+1. Buka situs Anda, tunggu sampai foto pertama muncul
+2. Klik ikon 🔑 di pojok kanan atas
+3. Masukkan username & password yang Anda isi di Bagian 4
+   (ADMIN_USERNAME dan ADMIN_PASSWORD)
+4. Kalau berhasil, semua tombol edit muncul: "+ Tambah Spot",
+   "Edit Hotspot", "Zona Material", "Ekspor Konfigurasi",
+   dan "Simpan ke GitHub"
+5. Coba tambah satu spot baru, lalu klik "Simpan ke GitHub" — akan
+   muncul progres upload, dan setelah selesai foto itu benar-benar ada
+   di repo GitHub Anda (folder images/) beserta manifest.json yang
+   ter-update
+6. Tutup tab / klik 🔑 lagi untuk logout. Buka situs di jendela
+   penyamaran (incognito) untuk memastikan pengunjung biasa TIDAK
+   melihat tombol edit apa pun
+
+
+CATATAN PENTING
+--------------------
+- Foto/video baru yang ditambahkan lewat viewer BARU benar-benar
+  tersimpan permanen setelah Anda menekan "Simpan ke GitHub". Sebelum
+  itu, hanya ada di sesi browser Anda saat itu (sama seperti sebelumnya).
+- "Simpan ke GitHub" mengunggah SEMUA foto/video baru yang belum punya
+  path GitHub, lalu memperbarui manifest.json dalam satu proses. Spot
+  yang sudah lama ada (sudah pernah tersimpan) tidak diupload ulang.
+- Login bertahan mengikuti SESSION_TTL_MINUTES (default 2 jam), dan
+  otomatis hilang begitu tab ditutup (memakai sessionStorage, bukan
+  penyimpanan permanen di browser).
+- File di atas MAX_UPLOAD_MB (default 50 MB) akan ditolak oleh Worker
+  dengan pesan jelas — untuk file besar, tetap pakai GitHub Desktop.
+- Worker ini HANYA mengizinkan menulis ke folder images/ dan
+  manifest.json — index.html, style.css, dan script.js tidak bisa
+  diubah lewat jalur ini, bahkan oleh admin yang login.
+- Kalau lupa password, ganti nilai ADMIN_PASSWORD di Settings Worker
+  (Bagian 4), tidak perlu redeploy apa pun.
+- Cloudflare Workers gratis untuk pemakaian ringan seperti ini
+  (ratusan ribu permintaan/hari), jadi normalnya tidak perlu bayar.
+
+
+BAGIAN 7 — MEMPERBARUI WORKER (WAJIB sekali, untuk fitur banyak proyek)
+-------------------------------------------------------------------------
+Versi terbaru menambah kemampuan MENGHAPUS file foto di GitHub (dipakai
+saat Anda menghapus proyek, spot, atau pilihan material, lalu menekan
+"Simpan ke GitHub"). Itu butuh kode Worker yang baru:
+
+1. Buka dash.cloudflare.com → Workers & Pages → klik Worker Anda
+   (misal tour-360-admin)
+2. Klik "Edit code"
+3. Hapus SEMUA kode lama, lalu tempel seluruh isi worker.js yang baru
+   (file cloudflare/worker.js di dalam zip)
+4. Klik "Deploy"
+
+Variabel dan rahasia (token GitHub, password, dll.) TIDAK berubah —
+jangan diisi ulang. Cek lagi dengan membuka alamat Worker di browser;
+harus tetap muncul "configured": true.
+
+Kalau Worker belum diperbarui, semuanya tetap jalan KECUALI penghapusan
+file: tombol Simpan akan memberi tahu bahwa beberapa file gagal dihapus
+(file lamanya cuma tertinggal di GitHub, tidak merusak tampilan).
+
+Soal penghapusan file (penting):
+- File yang dihapus HANYA yang sebelumnya dipakai manifest.json lalu
+  sudah tidak dirujuk lagi. File lain di folder images/ yang tidak
+  pernah terdaftar di manifest tidak disentuh.
+- Sebelum menghapus, panel meminta konfirmasi dan menampilkan daftar
+  file yang akan dihapus.
+- Penghapusan terjadi SETELAH manifest.json berhasil disimpan, jadi situs
+  tidak pernah menunjuk ke file yang sudah hilang.
+- File yang terhapus masih bisa dipulihkan lewat riwayat commit di
+  github.com (tab "Commits" → buka commit penghapusnya).
+- Worker tidak pernah bisa menghapus manifest.json, index.html,
+  style.css, atau script.js.
