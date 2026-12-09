@@ -23,6 +23,11 @@
           "name": "POOL 1",
           "src": "images/batu-belig-pool-1.webp",
           "hotspots": []
+        },
+        {
+          "name": "FOYER",
+          "src": "images/batu-belig-foyer.webp",
+          "hotspots": []
         }
       ]
     }
