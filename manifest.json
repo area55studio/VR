@@ -33,6 +33,11 @@
           "name": "INT",
           "src": "images/batu-belig-int.webp",
           "hotspots": []
+        },
+        {
+          "name": "POOL 2",
+          "src": "images/batu-belig-pool-2.webp",
+          "hotspots": []
         }
       ]
     }
