@@ -631,41 +631,16 @@
       }
       item.appendChild(thumb);
       item.appendChild(label);
-      item.addEventListener('click', function(){ switchScene(i); });
+      item.addEventListener('click', function(){
+        switchScene(i);
+        if(isMobileLayout()) setPanelCollapsed(true, false);   // di HP: pilih ruangan lalu panel menutup
+      });
 
       scenePanel.appendChild(item);
     });
     if(typeof refreshPlan === 'function') refreshPlan();
-  }
-
-  function switchScene(i){
-    if(i === activeSceneIndex || !scenes[i] || transition) return;
-    playFallbackBtn.classList.remove('on');
-    var prev = scenes[activeSceneIndex];
-    var next = scenes[i];
-    var incomingSource = (next.type === 'video' && next.videoEl) ? next.videoEl : next.img;
-
-    startCrossfade(incomingSource, function(){
-      if(prev && prev.type === 'video' && prev.videoEl){
-        prev.videoEl.pause();
-      }
-      if(next.type === 'video' && next.videoEl){
-        activeVideoEl = next.videoEl;
-        next.videoEl.currentTime = 0;
-        var playPromise = next.videoEl.play();
-        if(playPromise && playPromise.catch){
-          playPromise.catch(function(){ playFallbackBtn.classList.add('on'); });
-        }
-      } else {
-        activeVideoEl = null;
-      }
-      var nowIdx = scenes.indexOf(next);
-      if(nowIdx === -1) return;
-      activeSceneIndex = nowIdx;
-      renderScenePanel();
-      rebuildHotspotMarkers();
-      rebuildZoneMarkers();
-    });
+    if(typeof refreshMoodBar === 'function') refreshMoodBar();
+    if(typeof updatePanelToggle === 'function') updatePanelToggle();
   }
 
   function removeScene(i){
@@ -869,7 +844,11 @@
         sw.appendChild(rm);
       }
 
+      var moodSel = wantedMood();
+      var unavailable = !!(moodSel && !isMainMood(moodSel) && oi > 0 && !optHasMood(opt, moodSel));
+      if(unavailable){ sw.className += ' disabled'; sw.title = 'Belum ada untuk mood "' + moodLabel(moodSel) + '"'; }
       sw.addEventListener('click', function(){
+        if(unavailable) return;
         applyZoneSelection(zoneIndex, opt.key);
         if(!zoneEditMode) closeZonePopup();
       });
@@ -907,32 +886,6 @@
     var y = Math.max(8, screenY - ph - 14);
     zonePopup.style.left = x + 'px';
     zonePopup.style.top = y + 'px';
-  }
-
-  // Applying a zone selection just fades a small overlay layer in/out — the
-  // base photo and every OTHER zone's overlay stay exactly as they are.
-  function applyZoneSelection(zoneIndex, optionKey){
-    var scene = scenes[activeSceneIndex];
-    var zone = scene.materialZones[zoneIndex];
-    if(scene.selection[zone.id] === optionKey) return;
-    var opt = zone.options.find(function(o){ return o.key === optionKey; });
-    if(!opt) return;
-
-    if(optionKey === zone.options[0].key){
-      // Back to "Default" — just fade the overlay out, base photo shows through.
-      setZoneOverlay(scene, zone.id, null, false);
-      scene.selection[zone.id] = optionKey;
-      return;
-    }
-
-    if(!opt.img && !opt.videoEl){
-      alert('Pilihan ini belum punya gambar. Buka mode "Zona Material" lalu klik titik ini untuk menambahkan gambarnya.');
-      return;
-    }
-
-    var source = (opt.type === 'video' && opt.videoEl) ? opt.videoEl : opt.img;
-    setZoneOverlay(scene, zone.id, source, true);
-    scene.selection[zone.id] = optionKey;
   }
 
   // ---------- Uploading an overlay image for one zone option ----------
@@ -1186,6 +1139,13 @@
           return { lat: Math.round(h.lat * 10) / 10, lon: Math.round(h.lon * 10) / 10, target: h.target };
         })
       };
+      var moodIds = currentMoods().slice(1).map(function(m){ return m.id; });
+      var sm_ = {};
+      moodIds.forEach(function(mid){
+        var e = s.moods && s.moods[mid];
+        if(e) sm_[mid] = moodEntrySrc(e) || ('images/' + projectPrefix() + slugify(s.name) + '-' + slugify(mid) + '.jpg');
+      });
+      if(Object.keys(sm_).length) out.moods = sm_;
       if(s.materialZones && s.materialZones.length){
         out.materialZones = s.materialZones.map(function(z){
           return {
@@ -1194,7 +1154,14 @@
             options: z.options.map(function(o, oi){
               if(oi === 0) return { key: o.key, label: o.label };
               var ext = o.type === 'video' ? '.mp4' : '.png';
-              return { key: o.key, label: o.label, src: o.src || ('images/' + projectPrefix() + slugify(s.name) + '-' + slugify(z.label) + '-' + slugify(o.label) + ext) };
+              var res = { key: o.key, label: o.label, src: o.src || ('images/' + projectPrefix() + slugify(s.name) + '-' + slugify(z.label) + '-' + slugify(o.label) + ext) };
+              var om = {};
+              moodIds.forEach(function(mid){
+                var e = o.moods && o.moods[mid];
+                if(e) om[mid] = moodEntrySrc(e) || ('images/' + projectPrefix() + slugify(s.name) + '-' + slugify(z.label) + '-' + slugify(o.label) + '-' + slugify(mid) + '.png');
+              });
+              if(Object.keys(om).length) res.moods = om;
+              return res;
             })
           };
         });
@@ -1267,7 +1234,7 @@
   // bersih, dan tombol-tombol ini baru muncul setelah admin login.
   function applyAdminUI(){
     var show = MODE_EDITOR && isAdminLoggedIn();
-    ['loadBtn', 'hotspotBtn', 'zoneBtn', 'exportBtn', 'saveGithubBtn'].forEach(function(id){
+    ['loadBtn', 'hotspotBtn', 'zoneBtn', 'exportBtn', 'saveGithubBtn', 'editMenuBtn', 'moodsBtn', 'spotMoodsBtn'].forEach(function(id){
       var el = document.getElementById(id);
       if(el) el.style.display = show ? '' : 'none';
     });
@@ -1389,6 +1356,19 @@
   // datang dari manifest.json (sudah punya src) dilewati.
   function collectPendingUploads(){
     var jobs = [];
+    function moodJob(holder, mid, baseName, defExt){
+      var e = holder.moods && holder.moods[mid];
+      if(!e || !e.sourceFile) return;
+      jobs.push({
+        sourceFile: e.sourceFile,
+        // mengganti file yang sudah tersimpan = menimpa path yang sama
+        makePath: function(used){
+          if(e.src){ used.add(e.src); return e.src; }
+          return uniquePath(baseName, fileExt(e.sourceFile, defExt), used);
+        },
+        apply: function(path){ e.src = path; e.sourceFile = null; }
+      });
+    }
     scenes.forEach(function(scene){
       if(!scene.src && scene.sourceFile){
         jobs.push({
@@ -1397,14 +1377,23 @@
           apply: function(path){ scene.src = path; }
         });
       }
+      currentMoods().slice(1).forEach(function(m){
+        moodJob(scene, m.id, 'images/' + projectPrefix() + slugify(scene.name) + '-' + slugify(m.id), 'jpg');
+      });
       (scene.materialZones || []).forEach(function(zone){
         zone.options.forEach(function(opt, oi){
-          if(oi === 0 || opt.src || !opt.sourceFile) return;
-          jobs.push({
-            sourceFile: opt.sourceFile,
-            makePath: function(used){ return uniquePath('images/' + projectPrefix() + slugify(scene.name) + '-' + slugify(zone.label) + '-' + slugify(opt.label), fileExt(opt.sourceFile, opt.type === 'video' ? 'mp4' : 'png'), used); },
-            apply: function(path){ opt.src = path; }
-          });
+          if(oi > 0 && !opt.src && opt.sourceFile){
+            jobs.push({
+              sourceFile: opt.sourceFile,
+              makePath: function(used){ return uniquePath('images/' + projectPrefix() + slugify(scene.name) + '-' + slugify(zone.label) + '-' + slugify(opt.label), fileExt(opt.sourceFile, opt.type === 'video' ? 'mp4' : 'png'), used); },
+              apply: function(path){ opt.src = path; }
+            });
+          }
+          if(oi > 0){
+            currentMoods().slice(1).forEach(function(m){
+              moodJob(opt, m.id, 'images/' + projectPrefix() + slugify(scene.name) + '-' + slugify(zone.label) + '-' + slugify(opt.label) + '-' + slugify(m.id), 'png');
+            });
+          }
         });
       });
     });
@@ -1470,6 +1459,7 @@
         thumbV: typeof p.thumbV === 'number' ? p.thumbV : undefined,
         thumbAuto: p.thumbAuto !== false,
         thumbFrom: typeof p.thumbFrom === 'string' ? p.thumbFrom : undefined,
+        moods: normalizeMoods(p.moods),
         plans: normalizePlans(p.plans),
         scenes: Array.isArray(p.scenes) ? p.scenes : []
       });
@@ -1483,9 +1473,11 @@
     (sceneList || []).forEach(function(s){
       if(!s) return;
       if(typeof s.src === 'string' && s.src) set.add(s.src);
+      Object.keys(s.moods || {}).forEach(function(k){ var v = moodEntrySrc(s.moods[k]); if(v) set.add(v); });
       (s.materialZones || []).forEach(function(z){
         ((z && z.options) || []).forEach(function(o){
           if(o && typeof o.src === 'string' && o.src) set.add(o.src);
+          if(o) Object.keys(o.moods || {}).forEach(function(k){ var v = moodEntrySrc(o.moods[k]); if(v) set.add(v); });
         });
       });
     });
@@ -1536,6 +1528,7 @@
           return r;
         });
         if(planList.length) o.plans = planList;
+        if(p.moods && p.moods.length) o.moods = p.moods.map(function(m){ return { id: m.id, label: m.label, icon: m.icon }; });
         o.scenes = (p.id === currentProjectId) ? buildManifestJSON() : p.scenes;
         return o;
       })
@@ -2116,6 +2109,776 @@
     refreshPlan();
   }
 
+  // ======================================================================
+  // MOOD — suasana berbeda (Pagi / Siang / Malam, dst.) untuk spot yang sama.
+  //   project.moods = [ { id, label, icon } ]    moods[0] = mood UTAMA (foto di scene.src)
+  //   scene.moods[moodId]   = foto 360° versi mood itu
+  //   option.moods[moodId]  = overlay material versi mood itu (pencahayaannya cocok)
+  // Semua foto mood harus dirender dari kamera & arah yang SAMA dengan foto utama.
+  // Foto mood dimuat saat dibutuhkan (bukan di awal) supaya tur tetap ringan.
+  // ======================================================================
+  var MOOD_MAX = 6;
+  var MOOD_PRESETS = [['☀️', 'Pagi'], ['🌤️', 'Siang'], ['🌇', 'Sore'], ['🌙', 'Malam'], ['⛅', 'Mendung'], ['✨', 'Spesial']];
+  var currentMood = null;        // id mood yang dipilih pengunjung (null = mood utama)
+  var moodToken = 0;             // membatalkan pemuatan / prefetch mood yang sudah usang
+  var moodLoadingCount = 0;
+  var moodBarEl = null, moodToastEl = null, moodToastTimer = null;
+  var shownMedia = null;         // media yang sedang tampil di lapisan dasar
+  var sceneSwitchToken = 0;
+  var mdm = {}, smm = {};        // modal kelola mood proyek / mood ruangan
+  var pendingMoodOp = null;
+
+  function adminOn(){ return MODE_EDITOR && isAdminLoggedIn(); }
+
+  function normalizeMoods(list){
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function(m, i){
+      if(out.length >= MOOD_MAX || !m || typeof m !== 'object') return;
+      var label = (typeof m.label === 'string' && m.label.trim()) ? m.label.trim().slice(0, 24) : ('Mood ' + (i + 1));
+      var id = (typeof m.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(m.id)) ? m.id : slugify(label).slice(0, 24);
+      var base = id, n = 1;
+      while(seen[id]) id = base + '-' + (++n);
+      seen[id] = true;
+      var icon = (typeof m.icon === 'string' && m.icon.trim()) ? Array.from(m.icon.trim()).slice(0, 3).join('') : '🌓';
+      out.push({ id: id, label: label, icon: icon });
+    });
+    return out;
+  }
+
+  function normalizeMoodMap(o){
+    var out = null;
+    if(o && typeof o === 'object' && !Array.isArray(o)){
+      Object.keys(o).forEach(function(k){
+        if(/^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(k) && typeof o[k] === 'string' && o[k]){ out = out || {}; out[k] = o[k]; }
+      });
+    }
+    return out;
+  }
+
+  function toMoodStates(map){
+    var out = {};
+    if(map) Object.keys(map).forEach(function(k){ out[k] = { src: map[k], status: 'idle', media: null }; });
+    return out;
+  }
+
+  // nilai di manifest berupa string path; di memori berupa objek { src, media, ... }
+  function moodEntrySrc(v){ return typeof v === 'string' ? v : ((v && v.src) || ''); }
+
+  function currentMoods(){
+    var p = currentProjectId ? findProject(currentProjectId) : null;
+    return (p && p.moods) ? p.moods : [];
+  }
+  function isMainMood(id){
+    var ms = currentMoods();
+    return ms.length ? ms[0].id === id : true;
+  }
+  // Mood yang sedang berlaku; null kalau proyek tidak punya (minimal 2) mood.
+  function wantedMood(){
+    var ms = currentMoods();
+    if(ms.length < 2) return null;
+    for(var i = 0; i < ms.length; i++) if(ms[i].id === currentMood) return currentMood;
+    return ms[0].id;
+  }
+  function moodLabel(id){
+    var ms = currentMoods();
+    for(var i = 0; i < ms.length; i++) if(ms[i].id === id) return ms[i].label;
+    return id;
+  }
+
+  // ---------- media yang harus tampil ----------
+  function mainMediaOf(scene){ return { type: scene.type, img: scene.img, videoEl: scene.videoEl }; }
+  function sameMedia(a, b){ return !!a && !!b && a.img === b.img && a.videoEl === b.videoEl; }
+
+  function displayMediaFor(scene){
+    var m = wantedMood();
+    if(m && !isMainMood(m)){
+      var e = scene.moods && scene.moods[m];
+      if(e && e.status === 'ready' && e.media) return e.media;
+    }
+    return mainMediaOf(scene);
+  }
+
+  function optHasMood(opt, moodId){
+    if(!moodId || isMainMood(moodId)) return true;
+    var e = opt.moods && opt.moods[moodId];
+    return !!(e && (e.src || e.media));
+  }
+  function optMediaFor(opt, moodId){
+    if(!moodId || isMainMood(moodId)){
+      return (opt.img || opt.videoEl) ? { type: opt.type, img: opt.img, videoEl: opt.videoEl } : null;
+    }
+    var e = opt.moods && opt.moods[moodId];
+    return (e && e.status === 'ready' && e.media) ? e.media : null;
+  }
+
+  function ensureMoodEntry(e, label){
+    if(!e) return Promise.resolve(false);
+    if(e.status === 'ready') return Promise.resolve(true);
+    if(e.status === 'error') return Promise.resolve(false);
+    if(e._p) return e._p;
+    if(!e.src){ e.status = 'error'; return Promise.resolve(false); }
+    e.status = 'loading';
+    e._p = new Promise(function(resolve){
+      loadMediaEntry(e.src, label, function(media){
+        e.media = media; e.status = 'ready'; e._p = null; resolve(true);
+      }, function(){
+        e.status = 'error'; e._p = null; resolve(false);
+      });
+    });
+    return e._p;
+  }
+  function ensureSceneMood(scene, moodId){ return ensureMoodEntry(scene.moods && scene.moods[moodId], moodId); }
+  function ensureOptionMood(opt, moodId){
+    if(!moodId || isMainMood(moodId)) return Promise.resolve(!!(opt.img || opt.videoEl));
+    return ensureMoodEntry(opt.moods && opt.moods[moodId], moodId);
+  }
+
+  // ---------- menampilkan foto dasar ----------
+  function playShown(media){
+    shownMedia = media;
+    if(media.type === 'video' && media.videoEl){
+      activeVideoEl = media.videoEl;
+      media.videoEl.currentTime = 0;
+      var p = media.videoEl.play();
+      if(p && p.catch){ p.catch(function(){ playFallbackBtn.classList.add('on'); }); }
+    } else {
+      activeVideoEl = null;
+    }
+  }
+
+  // Crossfade lapisan dasar ke foto yang sesuai mood terpilih (ruangan yang sama).
+  function crossfadeBase(scene){
+    var media = displayMediaFor(scene);
+    if(sameMedia(media, shownMedia)) return;
+    var prevMedia = shownMedia;
+    var src = (media.type === 'video' && media.videoEl) ? media.videoEl : media.img;
+    startCrossfade(src, function(){
+      if(prevMedia && prevMedia.type === 'video' && prevMedia.videoEl && prevMedia.videoEl !== media.videoEl) prevMedia.videoEl.pause();
+      playShown(media);
+    });
+  }
+
+  function switchScene(i){
+    if(i === activeSceneIndex || !scenes[i] || transition) return;
+    var next = scenes[i];
+    var m = wantedMood();
+    var e = (m && !isMainMood(m) && next.moods) ? next.moods[m] : null;
+    if(e && e.status !== 'ready' && e.status !== 'error'){
+      // Foto mood ruangan tujuan belum ada di memori: tunggu dulu supaya tidak "berkedip" ke foto utama.
+      var tok = ++sceneSwitchToken;
+      setMoodLoading(true);
+      ensureSceneMood(next, m).then(function(){
+        setMoodLoading(false);
+        if(tok !== sceneSwitchToken) return;      // pengguna sudah memilih hal lain
+        var idx = scenes.indexOf(next);
+        if(idx !== -1) switchScene(idx);
+      });
+      return;
+    }
+    sceneSwitchToken++;
+    switchSceneNow(i);
+  }
+
+  function switchSceneNow(i){
+    if(i < 0 || i === activeSceneIndex || !scenes[i] || transition) return;
+    playFallbackBtn.classList.remove('on');
+    var next = scenes[i];
+    var prevMedia = shownMedia;
+    var media = displayMediaFor(next);
+    var incomingSource = (media.type === 'video' && media.videoEl) ? media.videoEl : media.img;
+
+    startCrossfade(incomingSource, function(){
+      if(prevMedia && prevMedia.type === 'video' && prevMedia.videoEl && prevMedia.videoEl !== media.videoEl) prevMedia.videoEl.pause();
+      playShown(media);
+      var nowIdx = scenes.indexOf(next);
+      if(nowIdx === -1) return;
+      activeSceneIndex = nowIdx;
+      renderScenePanel();
+      rebuildHotspotMarkers();
+      rebuildZoneMarkers();
+      syncZoneOverlays(next);
+      var m = wantedMood();
+      if(m && !isMainMood(m)) startMoodPrefetch(m, moodToken);
+    });
+  }
+
+  // ---------- memilih mood ----------
+  function setMood(id){
+    var ms = currentMoods();
+    if(ms.length < 2 || !ms.some(function(m){ return m.id === id; })) return;
+    if(wantedMood() === id) return;
+    currentMood = id;
+    moodToken++;
+    closeZonePopup();
+    refreshMoodBar();
+    applyMoodToActiveScene();
+  }
+
+  function applyMoodToActiveScene(){
+    var scene = scenes[activeSceneIndex];
+    if(!scene) return;
+    var m = wantedMood();
+    var tok = moodToken;
+    function go(){
+      if(tok !== moodToken) return;
+      if(transition){ setTimeout(go, 80); return; }          // tunggu crossfade yang sedang berjalan
+      if(scenes[activeSceneIndex] !== scene) return;         // sudah pindah ruangan
+      crossfadeBase(scene);
+      syncZoneOverlays(scene);
+      if(m && !isMainMood(m)) startMoodPrefetch(m, tok);
+    }
+    var e = (m && !isMainMood(m) && scene.moods) ? scene.moods[m] : null;
+    if(e && e.status !== 'ready' && e.status !== 'error'){
+      setMoodLoading(true);
+      ensureSceneMood(scene, m).then(function(ok){
+        setMoodLoading(false);
+        if(!ok && tok === moodToken) moodToast('Foto "' + moodLabel(m) + '" untuk ruangan ini gagal dimuat.');
+        go();
+      });
+    } else {
+      go();
+    }
+  }
+
+  // Memuat foto mood untuk ruangan lain satu per satu di latar belakang.
+  function startMoodPrefetch(m, tok){
+    if(!m || isMainMood(m)) return;
+    var list = scenes.slice();
+    (function next(i){
+      if(tok !== moodToken || i >= list.length) return;
+      var s = list[i], e = s.moods && s.moods[m];
+      if(e && e.status !== 'ready' && e.status !== 'error' && scenes.indexOf(s) !== -1){
+        ensureSceneMood(s, m).then(function(){ next(i + 1); });
+      } else {
+        next(i + 1);
+      }
+    })(0);
+  }
+
+  // ---------- overlay material per mood ----------
+  function applyOverlayMedia(scene, zone, wantKey, media){
+    var source = (media.type === 'video' && media.videoEl) ? media.videoEl : media.img;
+    setZoneOverlay(scene, zone.id, source, true);
+    zoneLayerState[zoneStateKey(scene, zone.id)]._key = wantKey;
+  }
+  function hideZoneOverlay(scene, zone){
+    if(zoneLayerState[zoneStateKey(scene, zone.id)]) setZoneOverlay(scene, zone.id, null, false);
+  }
+
+  // Menyelaraskan overlay material sebuah ruangan dengan mood yang berlaku.
+  function syncZoneOverlays(scene){
+    if(!scene || !scene.materialZones) return;
+    var m = wantedMood();
+    var tok = moodToken;
+    scene.materialZones.forEach(function(zone){
+      var def = zone.options[0] && zone.options[0].key;
+      var selKey = scene.selection[zone.id];
+      if(!selKey || selKey === def){ hideZoneOverlay(scene, zone); return; }
+      var opt = zone.options.filter(function(o){ return o.key === selKey; })[0];
+      if(!opt){ hideZoneOverlay(scene, zone); return; }
+      if(m && !isMainMood(m) && !optHasMood(opt, m)){
+        // pilihan ini tidak punya overlay untuk mood ini -> kembali ke default
+        hideZoneOverlay(scene, zone);
+        scene.selection[zone.id] = def;
+        return;
+      }
+      var wantKey = (m || '') + '|' + selKey;
+      var st = zoneLayerState[zoneStateKey(scene, zone.id)];
+      if(st && st._key === wantKey && st.target === 1) return;        // sudah benar, tidak perlu unggah ulang tekstur
+      var media = optMediaFor(opt, m);
+      if(media){ applyOverlayMedia(scene, zone, wantKey, media); return; }
+      hideZoneOverlay(scene, zone);
+      ensureOptionMood(opt, m).then(function(ok){
+        if(tok !== moodToken || scenes[activeSceneIndex] !== scene) return;
+        if(!ok){ scene.selection[zone.id] = def; return; }
+        if(scene.selection[zone.id] !== selKey) return;
+        var mm = optMediaFor(opt, m);
+        if(mm) applyOverlayMedia(scene, zone, wantKey, mm);
+      });
+    });
+  }
+
+  // Applying a zone selection just fades a small overlay layer in/out — the
+  // base photo and every OTHER zone's overlay stay exactly as they are.
+  function applyZoneSelection(zoneIndex, optionKey){
+    var scene = scenes[activeSceneIndex];
+    var zone = scene.materialZones[zoneIndex];
+    if(scene.selection[zone.id] === optionKey) return;
+    var opt = zone.options.filter(function(o){ return o.key === optionKey; })[0];
+    if(!opt) return;
+
+    if(optionKey === zone.options[0].key){
+      // Back to "Default" — just fade the overlay out, base photo shows through.
+      setZoneOverlay(scene, zone.id, null, false);
+      scene.selection[zone.id] = optionKey;
+      return;
+    }
+
+    var m = wantedMood();
+    var moodId = (m && !isMainMood(m)) ? m : null;
+    if(moodId && !optHasMood(opt, moodId)){
+      alert('Pilihan ini belum punya overlay untuk mood "' + moodLabel(moodId) + '".');
+      return;
+    }
+    if(!moodId && !opt.img && !opt.videoEl){
+      alert('Pilihan ini belum punya gambar. Buka mode "Zona Material" lalu klik titik ini untuk menambahkan gambarnya.');
+      return;
+    }
+
+    var wantKey = (m || '') + '|' + optionKey;
+    scene.selection[zone.id] = optionKey;
+    var media = optMediaFor(opt, moodId);
+    if(media){ applyOverlayMedia(scene, zone, wantKey, media); return; }
+    var tok = moodToken;
+    ensureOptionMood(opt, moodId).then(function(ok){
+      if(!ok){
+        if(scene.selection[zone.id] === optionKey) scene.selection[zone.id] = zone.options[0].key;
+        moodToast('Overlay "' + opt.label + '" untuk mood ini gagal dimuat.');
+        return;
+      }
+      if(tok !== moodToken || scene.selection[zone.id] !== optionKey) return;
+      var mm = optMediaFor(opt, moodId);
+      if(mm) applyOverlayMedia(scene, zone, wantKey, mm);
+    });
+  }
+
+  // ---------- bilah mood untuk pengunjung ----------
+  function createMoodUI(){
+    moodBarEl = mk('div'); moodBarEl.id = 'moodBar'; moodBarEl.style.display = 'none';
+    stageNode.appendChild(moodBarEl);
+    moodToastEl = mk('div'); moodToastEl.id = 'moodToast';
+    stageNode.appendChild(moodToastEl);
+  }
+
+  function setMoodLoading(on){
+    moodLoadingCount = Math.max(0, moodLoadingCount + (on ? 1 : -1));
+    refreshMoodBar();
+  }
+
+  function moodToast(msg){
+    if(!moodToastEl) return;
+    moodToastEl.textContent = msg;
+    moodToastEl.className = 'on';
+    clearTimeout(moodToastTimer);
+    moodToastTimer = setTimeout(function(){ moodToastEl.className = ''; }, 3500);
+  }
+
+  function refreshMoodBar(){
+    if(!moodBarEl) return;
+    var ms = currentMoods();
+    var show = !!currentProjectId && ms.length >= 2;
+    moodBarEl.style.display = show ? 'flex' : 'none';
+    moodBarEl.innerHTML = '';
+    if(!show) return;
+    var active = wantedMood();
+    var scene = scenes[activeSceneIndex];
+    ms.forEach(function(m, i){
+      var cls = 'mood-pill' + (m.id === active ? ' active' : '');
+      if(m.id === active && moodLoadingCount > 0) cls += ' loading';
+      if(i > 0 && scene && !(scene.moods && scene.moods[m.id])) cls += ' missing';
+      var b = mk('button', cls);
+      b.type = 'button';
+      b.title = m.label + ((i > 0 && scene && !(scene.moods && scene.moods[m.id])) ? ' (belum ada untuk ruangan ini)' : '');
+      b.appendChild(mk('span', 'mood-ic', m.icon));
+      b.appendChild(mk('span', 'mood-lb', m.label));
+      b.addEventListener('click', function(){ setMood(m.id); });
+      moodBarEl.appendChild(b);
+    });
+  }
+
+  // ---------- admin: mengelola daftar mood proyek ----------
+  function createMoodModals(){
+    mdm.modal = mk('div'); mdm.modal.id = 'moodsModal';
+    mdm.box = mk('div'); mdm.box.id = 'moodsModalBox';
+    mdm.heading = mk('h3', '', 'Mood Proyek');
+    mdm.note = mk('div', 'sm-note', 'Mood pertama = foto utama yang sekarang. Tambahkan mood lain (misal Malam), lalu upload fotonya per ruangan lewat Edit › "Mood Ruangan Ini". Foto tiap mood harus dirender dari kamera & arah yang sama dengan foto utama.');
+    mdm.list = mk('div'); mdm.list.id = 'moodsList';
+    mdm.addBtn = mk('button', 'btn', '+ Tambah Mood'); mdm.addBtn.id = 'moodsAddBtn'; mdm.addBtn.type = 'button';
+    mdm.error = mk('div'); mdm.error.id = 'moodsModalError';
+    var a1 = mk('div'); a1.id = 'moodsModalActions';
+    mdm.doneBtn = mk('button', 'btn', 'Selesai'); mdm.doneBtn.type = 'button';
+    a1.appendChild(mdm.doneBtn);
+    [mdm.heading, mdm.note, mdm.list, mdm.addBtn, mdm.error, a1].forEach(function(n){ mdm.box.appendChild(n); });
+    mdm.modal.appendChild(mdm.box);
+    stageNode.appendChild(mdm.modal);
+    mdm.addBtn.addEventListener('click', addMood);
+    mdm.doneBtn.addEventListener('click', function(){ mdm.modal.classList.remove('on'); });
+
+    smm.modal = mk('div'); smm.modal.id = 'spotMoodsModal';
+    smm.box = mk('div'); smm.box.id = 'spotMoodsBox';
+    smm.heading = mk('h3', '', 'Mood Ruangan');
+    smm.note = mk('div', 'sm-note', 'Upload foto 360° tiap mood untuk ruangan ini. Dirender dari kamera & arah yang sama dengan foto utama, kalau tidak hotspot akan terlihat bergeser.');
+    smm.body = mk('div'); smm.body.id = 'spotMoodsBody';
+    smm.error = mk('div'); smm.error.id = 'spotMoodsError';
+    var a2 = mk('div'); a2.id = 'spotMoodsActions';
+    smm.doneBtn = mk('button', 'btn', 'Selesai'); smm.doneBtn.type = 'button';
+    a2.appendChild(smm.doneBtn);
+    [smm.heading, smm.note, smm.body, smm.error, a2].forEach(function(n){ smm.box.appendChild(n); });
+    smm.modal.appendChild(smm.box);
+    stageNode.appendChild(smm.modal);
+    smm.fileInput = mk('input'); smm.fileInput.type = 'file'; smm.fileInput.accept = 'image/*,video/*';
+    smm.fileInput.id = 'moodFileInput'; smm.fileInput.style.display = 'none';
+    stageNode.appendChild(smm.fileInput);
+    smm.doneBtn.addEventListener('click', function(){ smm.modal.classList.remove('on'); });
+    smm.fileInput.addEventListener('change', onMoodFileChosen);
+  }
+
+  function moodsChanged(){
+    metaDirty = true;
+    refreshMoodBar();
+    renderMoodList();
+  }
+
+  function uniqueMoodId(list, label){
+    var base = slugify(label).slice(0, 24) || 'mood';
+    var id = base, n = 1;
+    while(list.some(function(m){ return m.id === id; })) id = base + '-' + (++n);
+    return id;
+  }
+
+  function addMood(){
+    var proj = currentProjectId ? findProject(currentProjectId) : null;
+    if(!proj) return;
+    if(!proj.moods) proj.moods = [];
+    if(proj.moods.length >= MOOD_MAX){ mdm.error.textContent = 'Maksimal ' + MOOD_MAX + ' mood per proyek.'; return; }
+    mdm.error.textContent = '';
+    if(!proj.moods.length) proj.moods.push({ id: 'utama', label: 'Utama', icon: '☀️' });
+    var used = proj.moods.map(function(m){ return m.label.toLowerCase(); });
+    var preset = null;
+    for(var i = 0; i < MOOD_PRESETS.length; i++){ if(used.indexOf(MOOD_PRESETS[i][1].toLowerCase()) === -1){ preset = MOOD_PRESETS[i]; break; } }
+    if(!preset) preset = ['🌓', 'Mood ' + (proj.moods.length + 1)];
+    proj.moods.push({ id: uniqueMoodId(proj.moods, preset[1]), label: preset[1], icon: preset[0] });
+    moodsChanged();
+  }
+
+  function deleteMood(m){
+    if(!confirm('Hapus mood "' + m.label + '"?\n\nFoto dan overlay mood ini di semua ruangan proyek ikut dihapus dari daftar. File-nya baru dihapus dari GitHub saat Anda menekan "Simpan ke GitHub".')) return;
+    var ms = currentMoods(), i = ms.indexOf(m);
+    if(i <= 0) return;
+    ms.splice(i, 1);
+    scenes.forEach(function(s){
+      if(s.moods && s.moods[m.id]) delete s.moods[m.id];
+      (s.materialZones || []).forEach(function(z){
+        z.options.forEach(function(o){ if(o.moods && o.moods[m.id]) delete o.moods[m.id]; });
+      });
+    });
+    if(currentMood === m.id){ currentMood = null; moodToken++; applyMoodToActiveScene(); }
+    moodsChanged();
+  }
+
+  function moveMood(i, dir){
+    var ms = currentMoods(), j = i + dir;
+    if(i < 1 || j < 1 || j >= ms.length) return;       // mood utama tidak ikut digeser
+    var t = ms[i]; ms[i] = ms[j]; ms[j] = t;
+    moodsChanged();
+  }
+
+  function renderMoodList(){
+    mdm.list.innerHTML = '';
+    var ms = currentMoods();
+    if(!ms.length) mdm.list.appendChild(mk('div', 'sm-note', 'Belum ada mood. Klik "+ Tambah Mood" untuk memulai — mood utama dibuat otomatis dari foto yang sekarang.'));
+    ms.forEach(function(m, i){
+      var row = mk('div', 'plan-row');
+      var icon = mk('input'); icon.type = 'text'; icon.maxLength = 4; icon.value = m.icon; icon.className = 'mood-icon-input';
+      icon.addEventListener('change', function(){
+        var v = Array.from(icon.value.trim()).slice(0, 3).join('');
+        if(!v){ icon.value = m.icon; return; }
+        m.icon = v; moodsChanged();
+      });
+      var label = mk('input'); label.type = 'text'; label.maxLength = 24; label.value = m.label;
+      label.addEventListener('change', function(){
+        var v = label.value.trim().slice(0, 24);
+        if(!v){ label.value = m.label; return; }
+        m.label = v; moodsChanged();
+      });
+      function btn(text, title, fn){
+        var b = mk('button', 'plan-btn wide', text); b.type = 'button'; b.title = title; b.addEventListener('click', fn); return b;
+      }
+      row.appendChild(icon); row.appendChild(label);
+      if(i === 0) row.appendChild(mk('span', 'mm-status', 'utama'));
+      if(i > 1) row.appendChild(btn('↑', 'Geser ke atas', function(){ moveMood(i, -1); }));
+      if(i >= 1 && i < ms.length - 1) row.appendChild(btn('↓', 'Geser ke bawah', function(){ moveMood(i, 1); }));
+      if(i > 0) row.appendChild(btn('✕', 'Hapus mood ini', function(){ deleteMood(m); }));
+      mdm.list.appendChild(row);
+    });
+  }
+
+  function openMoodsModal(){
+    if(!adminOn() || !currentProjectId) return;
+    mdm.error.textContent = '';
+    renderMoodList();
+    mdm.modal.classList.add('on');
+  }
+
+  // ---------- admin: foto mood & overlay mood untuk ruangan yang sedang dibuka ----------
+  function fileToMedia(file){
+    return new Promise(function(resolve, reject){
+      if(file.type.indexOf('video/') === 0){
+        var objectUrl = URL.createObjectURL(file);
+        var video = document.createElement('video');
+        video.src = objectUrl;
+        video.muted = true; video.loop = true; video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.addEventListener('loadeddata', function onReady(){
+          video.removeEventListener('loadeddata', onReady);
+          resolve({ type: 'video', img: null, videoEl: video, objectUrl: objectUrl, thumbSrc: capturePosterFrame(video) });
+        });
+        video.addEventListener('error', function(){ reject(new Error('Video itu tidak bisa dibaca.')); });
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function(){ reject(new Error('Gagal membaca gambar.')); };
+      reader.onload = function(){
+        var im = new Image();
+        im.onerror = function(){ reject(new Error('File itu bukan gambar yang valid.')); };
+        im.onload = function(){ resolve({ type: 'image', img: fitImageToDeviceLimit(im), videoEl: null, thumbSrc: reader.result }); };
+        im.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function onMoodFileChosen(e){
+    var file = e.target.files && e.target.files[0];
+    smm.fileInput.value = '';
+    var op = pendingMoodOp; pendingMoodOp = null;
+    if(!file || !op) return;
+    if(scenes.indexOf(op.scene) === -1) return;
+    smm.error.textContent = 'Memproses…';
+    fileToMedia(file).then(function(media){
+      var holder = (op.type === 'scene') ? op.scene : op.opt;
+      var old = holder.moods && holder.moods[op.moodId];
+      if(old && old.media && old.media.objectUrl) URL.revokeObjectURL(old.media.objectUrl);
+      holder.moods = holder.moods || {};
+      // Mengganti file lama = menimpa path yang sama saat disimpan.
+      holder.moods[op.moodId] = { src: old ? old.src : undefined, status: 'ready', media: media, sourceFile: file };
+      smm.error.textContent = '';
+      renderSpotMoods();
+      refreshMoodBar();
+      if(scenes[activeSceneIndex] === op.scene && wantedMood() === op.moodId){ moodToken++; applyMoodToActiveScene(); }
+    }).catch(function(err){ smm.error.textContent = err.message; });
+  }
+
+  function removeSceneMood(scene, moodId){
+    var e = scene.moods && scene.moods[moodId];
+    if(!e) return;
+    if(e.media && e.media.objectUrl) URL.revokeObjectURL(e.media.objectUrl);
+    delete scene.moods[moodId];
+    renderSpotMoods();
+    refreshMoodBar();
+    if(scenes[activeSceneIndex] === scene){ moodToken++; applyMoodToActiveScene(); }
+  }
+
+  function removeOptMood(scene, opt, moodId){
+    var e = opt.moods && opt.moods[moodId];
+    if(!e) return;
+    if(e.media && e.media.objectUrl) URL.revokeObjectURL(e.media.objectUrl);
+    delete opt.moods[moodId];
+    renderSpotMoods();
+    if(scenes[activeSceneIndex] === scene){ moodToken++; syncZoneOverlays(scene); }
+  }
+
+  function renderSpotMoods(){
+    var scene = scenes[activeSceneIndex];
+    smm.body.innerHTML = '';
+    if(!scene) return;
+    smm.heading.textContent = 'Mood — ' + scene.name;
+    var ms = currentMoods().slice(1);
+    function mmBtn(text, title, fn){
+      var b = mk('button', 'plan-btn wide', text); b.type = 'button'; b.title = title; b.addEventListener('click', fn); return b;
+    }
+    smm.body.appendChild(mk('div', 'mm-section', 'Foto 360° ruangan ini'));
+    ms.forEach(function(m){
+      var e = scene.moods && scene.moods[m.id];
+      var row = mk('div', 'mm-row');
+      row.appendChild(mk('span', 'mm-label', m.icon + '  ' + m.label));
+      row.appendChild(mk('span', 'mm-status', e ? (e.sourceFile ? 'menunggu simpan' : 'tersimpan') : 'belum ada'));
+      row.appendChild(mmBtn(e ? 'Ganti' : 'Upload', (e ? 'Ganti' : 'Upload') + ' foto ' + m.label, function(){
+        pendingMoodOp = { type: 'scene', scene: scene, moodId: m.id };
+        smm.fileInput.click();            // dipanggil langsung dari klik, tanpa prompt() di antaranya
+      }));
+      if(e) row.appendChild(mmBtn('✕', 'Hapus foto ' + m.label, function(){ removeSceneMood(scene, m.id); }));
+      smm.body.appendChild(row);
+    });
+    var zones = (scene.materialZones || []).filter(function(z){ return z.options.length > 1; });
+    if(zones.length){
+      smm.body.appendChild(mk('div', 'mm-section', 'Overlay material per mood'));
+      zones.forEach(function(z){
+        z.options.forEach(function(o, oi){
+          if(oi === 0) return;
+          var row = mk('div', 'mm-row');
+          row.appendChild(mk('span', 'mm-label', z.label + ' › ' + o.label));
+          ms.forEach(function(m){
+            var e = o.moods && o.moods[m.id];
+            var cell = mk('span', 'mm-cell');
+            cell.appendChild(mmBtn(m.icon + (e ? ' ✓' : ' +'), (e ? 'Ganti' : 'Upload') + ' overlay ' + m.label, function(){
+              pendingMoodOp = { type: 'opt', scene: scene, opt: o, moodId: m.id };
+              smm.fileInput.click();
+            }));
+            if(e) cell.appendChild(mmBtn('✕', 'Hapus overlay ' + m.label, function(){ removeOptMood(scene, o, m.id); }));
+            row.appendChild(cell);
+          });
+          smm.body.appendChild(row);
+        });
+      });
+    }
+  }
+
+  function openSpotMoodsModal(){
+    if(!adminOn() || !currentProjectId) return;
+    if(currentMoods().length < 2){ alert('Tambahkan mood dulu lewat menu Edit › Kelola Mood.'); return; }
+    if(!scenes[activeSceneIndex]){ alert('Buka salah satu ruangan dulu.'); return; }
+    smm.error.textContent = '';
+    renderSpotMoods();
+    smm.modal.classList.add('on');
+  }
+
+  // ======================================================================
+  // UI LEBIH CLEAN
+  //  1. Tombol-tombol edit admin dikumpulkan dalam satu menu "✎ Edit"
+  //  2. Panel daftar ruangan bisa dilipat jadi satu tombol kecil
+  //  3. UI memudar sendiri saat tidak dipakai, muncul lagi saat disentuh/digerakkan
+  // ======================================================================
+  var editMenuEl = null, editMenuBtnEl = null, panelToggleEl = null;
+  var panelCollapsed = false;
+  var UI_IDLE_MS = 3500;
+  var uiIdleTimer = null, uiHoverCount = 0, lastWakeT = 0;
+
+  // ---------- panel ruangan yang bisa dilipat ----------
+  function isMobileLayout(){ return window.innerWidth < 760; }
+
+  function readPanelPref(){
+    try{
+      var v = localStorage.getItem('tour360PanelCollapsed');
+      if(v === '1') return true;
+      if(v === '0') return false;
+    } catch(e){}
+    return isMobileLayout();      // di HP default-nya terlipat; di layar lebar terbuka
+  }
+
+  function setPanelCollapsed(c, remember){
+    panelCollapsed = !!c;
+    stageNode.classList.toggle('panel-collapsed', panelCollapsed);
+    if(remember){ try{ localStorage.setItem('tour360PanelCollapsed', panelCollapsed ? '1' : '0'); } catch(e){} }
+    updatePanelToggle();
+  }
+
+  function updatePanelToggle(){
+    if(!panelToggleEl) return;
+    var s = scenes[activeSceneIndex];
+    panelToggleEl.textContent = (panelCollapsed ? '☰' : '‹') + '  ' + (s ? s.name : 'Ruangan');
+    panelToggleEl.title = panelCollapsed ? 'Tampilkan daftar ruangan' : 'Sembunyikan daftar ruangan';
+  }
+
+  function createPanelToggle(){
+    panelToggleEl = mk('button', 'btn'); panelToggleEl.id = 'panelToggleBtn'; panelToggleEl.type = 'button';
+    panelToggleEl.addEventListener('click', function(){ setPanelCollapsed(!panelCollapsed, true); });
+    stageNode.appendChild(panelToggleEl);
+    setPanelCollapsed(readPanelPref(), false);
+  }
+
+  // ---------- menu Edit (admin) ----------
+  function closeEditMenu(){
+    if(editMenuEl) editMenuEl.classList.remove('on');
+    if(editMenuBtnEl) editMenuBtnEl.classList.remove('open');
+  }
+
+  function refreshEditBtn(){
+    if(!editMenuBtnEl) return;
+    var active = !!(editMode || zoneEditMode || planState.placing);
+    editMenuBtnEl.classList.toggle('active', active);
+  }
+
+  function createEditMenu(){
+    editMenuBtnEl = mk('button', 'btn', '✎ Edit'); editMenuBtnEl.id = 'editMenuBtn'; editMenuBtnEl.type = 'button';
+    editMenuBtnEl.title = 'Alat edit (admin)';
+    editMenuEl = mk('div'); editMenuEl.id = 'editMenu';
+
+    var moodsBtn = mk('button', 'btn', '🌗 Kelola Mood'); moodsBtn.id = 'moodsBtn'; moodsBtn.type = 'button';
+    var spotMoodsBtn = mk('button', 'btn', '🖼 Mood Ruangan Ini'); spotMoodsBtn.id = 'spotMoodsBtn'; spotMoodsBtn.type = 'button';
+    moodsBtn.addEventListener('click', openMoodsModal);
+    spotMoodsBtn.addEventListener('click', openSpotMoodsModal);
+
+    // Tombol-tombol lama dipindahkan (bukan dibuat ulang), jadi semua pengaturannya tetap berfungsi.
+    ['loadBtn', 'hotspotBtn', 'zoneBtn'].forEach(function(id){
+      var b = document.getElementById(id);
+      if(b) editMenuEl.appendChild(b);
+    });
+    editMenuEl.appendChild(moodsBtn);
+    editMenuEl.appendChild(spotMoodsBtn);
+    var ex = document.getElementById('exportBtn');
+    if(ex) editMenuEl.appendChild(ex);
+    stageNode.appendChild(editMenuEl);
+
+    var left = document.getElementById('left-controls');
+    if(left) left.insertBefore(editMenuBtnEl, left.children[0] || null);
+    else stageNode.appendChild(editMenuBtnEl);
+
+    editMenuBtnEl.addEventListener('click', function(){
+      var open = !editMenuEl.classList.contains('on');
+      editMenuEl.classList.toggle('on', open);
+      editMenuBtnEl.classList.toggle('open', open);
+    });
+    // Memilih sebuah alat menutup menu; status (mode edit aktif) tampil di tombol Edit.
+    editMenuEl.addEventListener('click', function(){
+      closeEditMenu();
+      setTimeout(refreshEditBtn, 0);
+    });
+    document.addEventListener('pointerdown', function(e){
+      if(!editMenuEl.classList.contains('on')) return;
+      if(editMenuEl.contains(e.target) || editMenuBtnEl.contains(e.target)) return;
+      closeEditMenu();
+    });
+  }
+
+  // ---------- UI memudar saat diam ----------
+  function anyModalOpen(){
+    var list = [pm.modal, sm.modal, pl.modal, mdm.modal, smm.modal,
+      document.getElementById('adminLoginModal'), document.getElementById('saveProgressModal'),
+      document.getElementById('exportModal'), zonePopup];
+    return list.some(function(m){ return m && m.classList.contains('on'); });
+  }
+
+  function isUiBusy(){
+    if(!currentProjectId) return true;                       // halaman daftar proyek: tidak memudar
+    if(dragging || uiHoverCount > 0) return true;            // sedang digeser / kursor di atas UI
+    if(!loadingHidden || saving || moodLoadingCount > 0) return true;
+    if(editMode || zoneEditMode || planState.placing) return true;
+    if(editMenuEl && editMenuEl.classList.contains('on')) return true;
+    return anyModalOpen();
+  }
+
+  function wakeUI(){
+    stageNode.classList.remove('ui-idle');
+    clearTimeout(uiIdleTimer);
+    uiIdleTimer = setTimeout(uiIdleTick, UI_IDLE_MS);
+    lastWakeT = nowMs();
+  }
+
+  function uiIdleTick(){
+    if(isUiBusy()){ wakeUI(); return; }                      // masih dipakai: tunda
+    stageNode.classList.add('ui-idle');
+  }
+
+  function trackHover(el){
+    if(!el) return;
+    el.addEventListener('pointerenter', function(){ uiHoverCount++; });
+    el.addEventListener('pointerleave', function(){ uiHoverCount = Math.max(0, uiHoverCount - 1); wakeUI(); });
+  }
+
+  function initIdleFade(){
+    var onActivity = function(){
+      // pointermove sangat sering: cukup perbarui timer kalau sudah lewat sebentar atau UI sedang tersembunyi
+      if(stageNode.classList.contains('ui-idle') || nowMs() - lastWakeT > 300) wakeUI();
+    };
+    stageNode.addEventListener('pointerdown', wakeUI);
+    stageNode.addEventListener('pointermove', onActivity);
+    stageNode.addEventListener('wheel', wakeUI);
+    document.addEventListener('keydown', wakeUI);
+    ['controls', 'scenePanel', 'planWidget', 'moodBar', 'editMenu'].forEach(function(id){ trackHover(document.getElementById(id)); });
+    wakeUI();
+  }
+
   // ---------- Halaman daftar proyek ----------
   function createProjectsUI(){
     var brandEl = document.getElementById('loadingBrand');
@@ -2144,6 +2907,11 @@
     createSpotModal();
     createPlanUI();
     createPlanModal();
+    createMoodUI();
+    createMoodModals();
+    createEditMenu();
+    createPanelToggle();
+    initIdleFade();
 
     // Modal tambah/ubah proyek
     pm.modal = mk('div'); pm.modal.id = 'projectModal';
@@ -2382,6 +3150,7 @@
     sceneLoadedCount = 0;
     planState.placing = false; planState.lastActive = null; planState.floorId = null; planState.lastCone = null;
     if(pw.root) pw.root.style.display = 'none';
+    currentMood = null; moodToken++; moodLoadingCount = 0; shownMedia = null; sceneSwitchToken++;
   }
 
   function openProject(id, fromRoute){
@@ -2411,6 +3180,8 @@
     }
     if(!fromRoute && location.hash !== '#/' + id) location.hash = '#/' + id;
     refreshPlan();
+    refreshMoodBar();
+    wakeUI();
   }
 
   function closeProject(fromRoute){
@@ -2422,6 +3193,8 @@
     if(!fromRoute && location.hash) history.pushState(null, '', location.pathname + location.search);
     renderProjectsPage();
     refreshPlan();
+    refreshMoodBar();
+    wakeUI();
   }
 
   function leaveProjectInteractive(){
@@ -2709,6 +3482,7 @@
           thumbSrc: media.thumbSrc, img: media.img, videoEl: media.videoEl,
           src: media.src, type: media.type,
           plan: normalizeScenePlan(entry.plan),
+          moods: toMoodStates(normalizeMoodMap(entry.moods)),
           hotspots: (entry.hotspots || []).map(function(h){ return { lat: h.lat, lon: h.lon, target: h.target }; }) // salinan, bukan objek bersama data mentah
         };
         insertSceneOrdered(scene, idx);
@@ -2720,7 +3494,7 @@
         if(entry.materialZones && entry.materialZones.length){
           scene.materialZones = entry.materialZones.map(function(z){
             var options = (z.options || []).map(function(o, oi){
-              return { key: o.key, label: o.label, src: o.src, type: null, img: null, videoEl: null };
+              return { key: o.key, label: o.label, src: o.src, type: null, img: null, videoEl: null, moods: toMoodStates(normalizeMoodMap(o.moods)) };
             });
             return { id: z.id || slugify(z.label), label: z.label, lat: z.lat, lon: z.lon, options: options };
           });
