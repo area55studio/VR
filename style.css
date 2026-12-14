@@ -904,3 +904,131 @@
     #planWidget{ top: 52px; right: 10px; width: min(132px, 36vw); }
     #planWidget.expanded{ width: min(92vw, 520px); right: 4vw; }
   }
+
+  /* ======================= UI lebih clean ======================= */
+
+  /* Tombol lipat panel ruangan (menampilkan nama ruangan aktif) */
+  #panelToggleBtn{
+    position:absolute; top: 76px; left: 16px; z-index: 30;
+    max-width: 168px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+    justify-content:flex-start;
+  }
+  @media (min-width: 761px){
+    #scenePanel{ top: 112px; }
+  }
+  #stage.panel-collapsed #scenePanel{ display:none; }
+  @media (max-width: 760px){
+    #panelToggleBtn{ top: 72px; left: 10px; max-width: 46vw; }
+  }
+
+  /* Menu Edit (admin) */
+  #editMenu{
+    position:absolute; left: 16px; bottom: 72px; z-index: 35;
+    display:none; flex-direction:column; gap:6px;
+    min-width: 200px; padding: 8px;
+    background: rgba(20,18,15,0.97);
+    border: 1px solid var(--line); border-radius: 4px;
+  }
+  #editMenu.on{ display:flex; }
+  #editMenu .btn{ width:100%; justify-content:flex-start; text-align:left; }
+  #editMenuBtn.open, #editMenuBtn.active{ border-color: var(--amber); color: var(--amber); }
+
+  /* Bilah mood */
+  #moodBar{
+    position:absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 26;
+    display:none; gap: 4px; padding: 4px;
+    max-width: 92vw;
+    background: rgba(20,18,15,0.88);
+    border: 1px solid var(--line); border-radius: 999px;
+  }
+  .mood-pill{
+    display:inline-flex; align-items:center; gap: 6px;
+    padding: 5px 12px; border-radius: 999px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--text-dim);
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
+    cursor:pointer;
+    transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .mood-pill:hover{ color: var(--text); }
+  .mood-pill.active{ background: rgba(201,136,79,0.18); border-color: var(--amber); color: var(--amber); }
+  .mood-pill.missing{ opacity: 0.45; }
+  .mood-pill.loading .mood-ic{ display:inline-block; animation: mood-spin 1s linear infinite; }
+  @keyframes mood-spin{ to{ transform: rotate(360deg); } }
+  @media (max-width: 760px){
+    .mood-pill{ padding: 6px 10px; }
+    .mood-pill .mood-lb{ display:none; }
+    .mood-pill.active .mood-lb{ display:inline; }
+  }
+  #moodToast{
+    position:absolute; bottom: 92px; left: 50%; transform: translateX(-50%); z-index: 45;
+    max-width: 86vw; padding: 8px 14px;
+    background: rgba(20,18,15,0.96); border: 1px solid var(--line); border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; color: var(--text);
+    opacity:0; pointer-events:none; transition: opacity 0.25s ease;
+  }
+  #moodToast.on{ opacity:1; }
+  .swatch.disabled{ opacity: 0.35; cursor: not-allowed; }
+
+  /* Modal kelola mood */
+  #moodsModal, #spotMoodsModal{
+    position:absolute; inset:0;
+    background: rgba(10,9,7,0.82);
+    display:none; align-items:center; justify-content:center;
+    z-index: 40;
+  }
+  #moodsModal.on, #spotMoodsModal.on{ display:flex; }
+  #moodsModalBox, #spotMoodsBox{
+    width: min(540px, 92vw); max-height: 86vh; overflow-y:auto;
+    background: var(--panel);
+    border: 1px solid var(--line); border-radius: 4px;
+    padding: 18px;
+    display:flex; flex-direction:column; gap:12px;
+  }
+  #moodsModalBox h3, #spotMoodsBox h3{
+    margin:0; font-family: var(--mono); font-size:12px;
+    letter-spacing:0.08em; color: var(--amber); text-transform:uppercase; font-weight:500;
+  }
+  #moodsList{ display:flex; flex-direction:column; gap:8px; }
+  .plan-row input.mood-icon-input{ flex: 0 0 52px; text-align:center; font-size: 16px; padding: 6px 4px; }
+  .mm-section{
+    margin-top: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em;
+    color: var(--amber); text-transform: uppercase;
+  }
+  .mm-row{
+    display:flex; align-items:center; gap: 8px; flex-wrap: wrap;
+    padding: 6px 0; border-bottom: 1px solid var(--line);
+  }
+  .mm-label{ flex:1; min-width: 130px; font-family: var(--sans); font-size: 13px; color: var(--text); }
+  .mm-status{ font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+  .mm-cell{ display:inline-flex; gap: 2px; }
+  #moodsModalError, #spotMoodsError{ font-family: var(--mono); font-size: 11px; color:#c85c4a; min-height: 14px; }
+  #moodsModalActions, #spotMoodsActions{ display:flex; justify-content:flex-end; gap:8px; }
+
+  /* Di halaman daftar proyek, elemen viewer baru ikut disembunyikan */
+  #stage.landing #panelToggleBtn,
+  #stage.landing #editMenu,
+  #stage.landing #moodBar,
+  #stage.landing #moodToast{ display:none !important; }
+
+  /* UI memudar saat tidak dipakai (hotspot & titik zona tetap terlihat) */
+  #controls, #scenePanel, #topbar, #compass, #backBtn, #panelToggleBtn,
+  #uiToggleBtn, #adminKeyBtn, #moodBar, #editMenu{ transition: opacity 0.45s ease; }
+  #planWidget{ transition: width 0.2s ease, opacity 0.45s ease; }
+  #stage.ui-idle #controls,
+  #stage.ui-idle #scenePanel,
+  #stage.ui-idle #topbar,
+  #stage.ui-idle #compass,
+  #stage.ui-idle #backBtn,
+  #stage.ui-idle #panelToggleBtn,
+  #stage.ui-idle #planWidget,
+  #stage.ui-idle #uiToggleBtn,
+  #stage.ui-idle #adminKeyBtn,
+  #stage.ui-idle #moodBar,
+  #stage.ui-idle #editMenu{ opacity: 0; pointer-events: none; }
+
+  /* Tombol 👁 (sembunyikan UI) ikut menyembunyikan elemen-elemen baru */
+  #stage.ui-hidden #moodBar,
+  #stage.ui-hidden #moodToast,
+  #stage.ui-hidden #panelToggleBtn,
+  #stage.ui-hidden #editMenu{ display:none !important; }
